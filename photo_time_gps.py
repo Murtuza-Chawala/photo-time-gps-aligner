@@ -464,11 +464,9 @@ def plan(args):
             raise ValueError("All matching photos already have GPS tags")
     reference = None
     if args.reference:
-        reference = (
-            args.reference.resolve()
-            if args.reference.is_absolute()
-            else folder / args.reference
-        )
+        reference = (folder / args.reference).resolve()
+        if reference not in files:
+            reference = args.reference.resolve()
         if reference not in files:
             raise ValueError("Reference must be one of the selected photos")
     print(f"Reading metadata for {len(files)} photos", flush=True)
