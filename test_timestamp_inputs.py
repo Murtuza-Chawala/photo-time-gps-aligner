@@ -79,6 +79,29 @@ class TimestampInputTests(unittest.TestCase):
                     )
                     self.assertEqual(load_track(gpx)[0][0][0], expected)
 
+    def test_timeline_counts_non_text_timestamps_as_malformed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            timeline = Path(directory) / "timeline.json"
+            timeline.write_text(
+                json.dumps(
+                    {
+                        "rawSignals": [
+                            {
+                                "position": {
+                                    "timestamp": stamp,
+                                    "LatLng": "10°, 20°",
+                                    "accuracyMeters": 4,
+                                }
+                            }
+                            for stamp in (None, 1893456000, "2030-01-01T00:00:00Z")
+                        ]
+                    }
+                )
+            )
+            track = Timeline(timeline)
+            self.assertEqual(track.stats["malformed"], 2)
+            self.assertEqual(len(track.times), 1)
+
     def test_invalid_and_offset_free_timestamps_remain_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             gpx = Path(directory) / "track.gpx"
