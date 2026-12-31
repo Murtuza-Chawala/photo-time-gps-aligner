@@ -409,6 +409,34 @@ class TrackLoadTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, message):
                         fix.load_track(path)
 
+    def test_optional_elevation(self):
+        point = '<trkpt lat="10" lon="20">{}<time>2030-01-01T00:00:00Z</time></trkpt>'
+        with tempfile.TemporaryDirectory() as directory:
+            for tag, expected in (
+                ("", None),
+                ("<ele/>", None),
+                ("<ele>   </ele>", None),
+                ("<ele>0</ele>", 0.0),
+                ("<ele> -2.5 </ele>", -2.5),
+            ):
+                with self.subTest(tag=tag):
+                    path = self.write_track(directory, point.format(tag))
+                    self.assertEqual(fix.load_track(path)[0][0][3], expected)
+
+    def test_non_finite_elevation_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for value in ("NaN", "inf", "-inf", "1e999"):
+                with self.subTest(value=value):
+                    path = self.write_track(
+                        directory,
+                        f'<trkpt lat="10" lon="20"><ele>{value}</ele>'
+                        "<time>2030-01-01T00:00:00Z</time></trkpt>",
+                    )
+                    with self.assertRaisesRegex(
+                        ValueError, "GPX elevation must be finite"
+                    ):
+                        fix.load_track(path)
+
     def test_duplicate_trackpoints_with_optional_elevation(self):
         point = '<trkpt lat="0" lon="0"><time>2030-01-01T00:00:00Z</time></trkpt>'
         elevated = point.replace("<time>", "<ele>3</ele><time>")

@@ -202,15 +202,11 @@ def load_track(path):
             lat, lon = float(p.attrib["lat"]), float(p.attrib["lon"])
             if not (-90 <= lat <= 90 and -180 <= lon <= 180):
                 raise ValueError("Invalid GPX coordinates")
-            ele = p.find("{*}ele")
-            points.append(
-                (
-                    instant.timestamp(),
-                    lat,
-                    lon,
-                    float(ele.text) if ele is not None else None,
-                )
-            )
+            text = p.findtext("{*}ele", default="").strip()
+            elevation = float(text) if text else None
+            if elevation is not None and not math.isfinite(elevation):
+                raise ValueError("GPX elevation must be finite")
+            points.append((instant.timestamp(), lat, lon, elevation))
         points.sort(key=lambda point: point[0])
         if any(a[0] == b[0] and a[1:] != b[1:] for a, b in itertools.pairwise(points)):
             raise ValueError("Conflicting GPX points at the same time")
