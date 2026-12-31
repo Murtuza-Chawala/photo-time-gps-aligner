@@ -5,6 +5,7 @@ import re
 
 
 def parse_iso_datetime(value):
+    value = value.strip()
     # Python 3.10 accepts only three or six fractional digits. Match newer
     # Python's microsecond truncation without converting through a float.
     value = re.sub(
@@ -12,6 +13,6 @@ def parse_iso_datetime(value):
         lambda match: "." + match[1][:6].ljust(6, "0"),
         value,
     )
-    if value.endswith("Z"):
+    if value.endswith(("Z", "z")):
         value = value[:-1] + "+00:00"
     return dt.datetime.fromisoformat(value)

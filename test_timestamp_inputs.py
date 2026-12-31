@@ -61,6 +61,24 @@ class TimestampInputTests(unittest.TestCase):
                         self.assertEqual(load_track(gpx)[0][0][0], expected)
                         self.assertEqual(Timeline(timeline).times, [expected])
 
+    def test_gpx_time_accepts_surrounding_whitespace_and_lowercase_z(self):
+        expected = dt.datetime(
+            2030, 1, 1, 0, 0, 0, 123456, tzinfo=dt.timezone.utc
+        ).timestamp()
+        with tempfile.TemporaryDirectory() as directory:
+            gpx = Path(directory) / "track.gpx"
+            for stamp in (
+                "\n  2030-01-01T00:00:00.1234567Z\n",
+                "2030-01-01T00:00:00.1234567z",
+                "\t 2030-01-01T00:00:00.1234567z \n",
+            ):
+                with self.subTest(stamp=stamp):
+                    gpx.write_text(
+                        '<gpx><trk><trkseg><trkpt lat="10" lon="20">'
+                        f"<time>{stamp}</time></trkpt></trkseg></trk></gpx>"
+                    )
+                    self.assertEqual(load_track(gpx)[0][0][0], expected)
+
     def test_invalid_and_offset_free_timestamps_remain_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             gpx = Path(directory) / "track.gpx"
