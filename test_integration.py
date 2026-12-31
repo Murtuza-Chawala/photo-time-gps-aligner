@@ -12,7 +12,7 @@ from pathlib import Path
 import photo_time_gps as app
 
 
-def synthetic_raw(path, stamp):
+def synthetic_raw(path, stamp, seed=0):
     data = bytearray(608)
     data[:8] = struct.pack("<2sHI", b"II", 42, 8)
 
@@ -39,7 +39,7 @@ def synthetic_raw(path, stamp):
             (279, 4, 1, 8),
         ],
     )
-    data[600:] = bytes(range(8))
+    data[600:] = bytes(range(seed, seed + 8))
     path.write_bytes(data)
     subprocess.run(
         [
@@ -488,3 +488,144 @@ class IntegrationTests(unittest.TestCase):
             )
             for name, data in originals.items():
                 self.assertEqual((root / "restored" / name).read_bytes(), data)
+
+
+@unittest.skipUnless(shutil.which("exiftool"), "ExifTool required for integration test")
+class InterruptedRunTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.photos = self.root / "photos"
+        self.photos.mkdir()
+        self.backup = self.root / "recovery"
+        self.originals = {}
+        for i in range(3):
+            name = f"frame-{i}.ARW"
+            photo = self.photos / name
+            synthetic_raw(photo, f"2030:07:09 20:00:{i:02d}", seed=i)
+            self.originals[name] = photo.read_bytes()
+        self.cli(
+            "plan",
+            self.photos,
+            "--reference",
+            "frame-0.ARW",
+            "--actual",
+            "2030-07-09T19:59:00-05:00",
+            "--timezone",
+            "America/Chicago",
+            "--rename",
+            "--backup",
+            self.backup,
+        )
+        self.records = app.load(self.backup)["records"]
+
+    def cli(self, *args, succeeds=True):
+        result = subprocess.run(
+            [sys.executable, app.__file__, *map(str, args)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if succeeds:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def journal(self, phase, written, renamed):
+        app.save(
+            self.backup / "state.json",
+            {"phase": phase, "written": written, "renamed": renamed},
+        )
+
+    def assert_restored(self):
+        restored = self.root / "restored"
+        self.cli("restore", "--backup", self.backup, "--output", restored)
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in restored.iterdir()}, self.originals
+        )
+
+    def assert_resumed(self):
+        self.cli("apply", "--backup", self.backup, "--workers", 1)
+        self.cli("verify", "--backup", self.backup)
+        report = json.loads((self.backup / "verification.json").read_text())
+        self.assertEqual(report["checked"], 3)
+        self.assertEqual(report["failures"], [])
+        state = json.loads((self.backup / "state.json").read_text())
+        self.assertEqual(state["phase"], "complete")
+        self.assertEqual(sorted(state["written"]), [0, 1, 2])
+        self.assertEqual(sorted(state["renamed"]), [0, 1, 2])
+        expected = {r["target"] for r in self.records}
+        self.assertEqual({p.name for p in self.photos.glob("*.ARW")}, expected)
+        self.assert_restored()
+
+    def test_resume_interrupted_write(self):
+        # Generate real corrected files, then reconstruct a mid-write snapshot:
+        # one committed stage, an incomplete stage plus original, and an original.
+        self.cli("apply", "--backup", self.backup, "--workers", 1)
+        first, second, third = self.records
+        first_bytes = (self.photos / first["target"]).read_bytes()
+        (self.photos / first["target"]).rename(self.photos / first["stage"])
+        for record in (second, third):
+            (self.photos / record["target"]).unlink()
+            (self.photos / record["original"]).write_bytes(
+                self.originals[record["original"]]
+            )
+        (self.photos / second["stage"]).write_bytes(b"incomplete synthetic stage")
+        self.journal("write", [0], [])
+
+        self.assert_resumed()
+        # The already committed file must not be corrected a second time.
+        self.assertEqual((self.photos / first["target"]).read_bytes(), first_bytes)
+
+    def test_resume_interrupted_rename(self):
+        self.cli("apply", "--backup", self.backup, "--workers", 1)
+        corrected = {
+            r["target"]: (self.photos / r["target"]).read_bytes() for r in self.records
+        }
+        # First rename journaled, second renamed but not journaled, third staged.
+        third = self.records[2]
+        (self.photos / third["target"]).rename(self.photos / third["stage"])
+        self.journal("rename", [0, 1, 2], [0])
+
+        self.assert_resumed()
+        self.assertEqual(
+            {name: (self.photos / name).read_bytes() for name in corrected},
+            corrected,
+        )
+
+    def test_restore_from_mixed_locations(self):
+        self.cli("apply", "--backup", self.backup, "--workers", 1)
+        _, second, third = self.records
+        (self.photos / second["target"]).rename(self.photos / second["stage"])
+        (self.photos / third["target"]).unlink()
+        (self.photos / third["original"]).write_bytes(self.originals[third["original"]])
+        # Restore chooses the valid existing source, independent of the journal.
+        self.journal("write", [0, 1], [])
+        before = {p.name: p.read_bytes() for p in self.photos.iterdir()}
+
+        self.assert_restored()
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in self.photos.iterdir()}, before
+        )
+
+    def test_apply_rejects_another_run_marker(self):
+        other = self.root / "other-recovery"
+        other.mkdir()
+        marker = self.photos / ".photo-clock-fix.json"
+        app.save(marker, {"run_id": "other-run", "backup": str(other)})
+        for phase, error in (
+            ("write", "Previous run is unfinished"),
+            ("complete", "Folder belongs to a different run"),
+        ):
+            with self.subTest(phase=phase):
+                app.save(other / "state.json", {"phase": phase})
+                before = {p.name: p.read_bytes() for p in self.photos.iterdir()}
+
+                result = self.cli("apply", "--backup", self.backup, succeeds=False)
+                self.assertIn(error, result.stdout + result.stderr)
+                self.assertFalse((self.backup / "state.json").exists())
+                self.assertEqual(
+                    {p.name: p.read_bytes() for p in self.photos.iterdir()}, before
+                )
