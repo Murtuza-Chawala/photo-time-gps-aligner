@@ -127,6 +127,78 @@ class ClockTests(unittest.TestCase):
                 fix.plan(args)
             exif.assert_called_once_with([photo], gps_inventory=True)
 
+    def test_plan_accepts_reference_paths_to_selected_photos(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            folder = root / "output" / "photos"
+            folder.mkdir(parents=True)
+            photo = folder / "DSC00010.ARW"
+            original = b"header" + b"raw" * 100
+            photo.write_bytes(original)
+            outside = root / photo.name
+            outside.write_bytes(b"not a selected photo")
+            meta = {
+                "SourceFile": str(photo),
+                "ExifIFD:DateTimeOriginal": "2030:07:09 20:00:00",
+                "System:FileSize": photo.stat().st_size,
+                "System:FileModifyDate": dt.datetime.fromtimestamp(
+                    photo.stat().st_mtime, fix.UTC
+                ).strftime("%Y:%m:%d %H:%M:%S%z"),
+                "SubIFD:StripOffsets": 6,
+                "SubIFD:StripByteCounts": 300,
+            }
+            args = argparse.Namespace(
+                folder=Path("output/photos"),
+                backup=root / "backup",
+                actual="2030-07-09T19:58:30-05:00",
+                timezone="America/Chicago",
+                gpx=None,
+                extensions="ARW",
+                prefix="DSC",
+                digits=4,
+                max_gap=60,
+                resume=False,
+                rename=False,
+            )
+            cwd = Path.cwd()
+            try:
+                os.chdir(root)
+                for index, reference in enumerate(
+                    (
+                        Path(photo.name),
+                        Path("output/photos") / photo.name,
+                        photo,
+                        Path("../photos") / photo.name,
+                    )
+                ):
+                    with self.subTest(reference=reference):
+                        args.reference = reference
+                        args.backup = root / f"backup-{index}"
+                        with (
+                            patch.object(fix, "exif", return_value=[meta]),
+                            patch.object(
+                                fix.subprocess, "check_output", return_value="test"
+                            ),
+                        ):
+                            fix.plan(args)
+                        manifest = fix.load(args.backup)
+                        self.assertEqual(manifest["reference"], photo.name)
+                        self.assertEqual(manifest["offset_seconds"], -90.0)
+                        self.assertEqual(photo.read_bytes(), original)
+                args.backup = root / "invalid-backup"
+                args.reference = outside
+                with (
+                    patch.object(fix, "exif") as exif,
+                    self.assertRaisesRegex(
+                        ValueError, "Reference must be one of the selected photos"
+                    ),
+                ):
+                    fix.plan(args)
+                exif.assert_not_called()
+                self.assertFalse(args.backup.exists())
+            finally:
+                os.chdir(cwd)
+
     def test_plan_resume_and_shutter_order_through_rollover(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory).resolve() / "photos"
