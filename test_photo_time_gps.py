@@ -186,16 +186,20 @@ class ClockTests(unittest.TestCase):
                         self.assertEqual(manifest["offset_seconds"], -90.0)
                         self.assertEqual(photo.read_bytes(), original)
                 args.backup = root / "invalid-backup"
-                args.reference = outside
-                with (
-                    patch.object(fix, "exif") as exif,
-                    self.assertRaisesRegex(
-                        ValueError, "Reference must be one of the selected photos"
-                    ),
-                ):
-                    fix.plan(args)
-                exif.assert_not_called()
-                self.assertFalse(args.backup.exists())
+                (root / "src").mkdir()
+                for reference in (outside, Path("src/..") / photo.name):
+                    with self.subTest(reference=reference):
+                        args.reference = reference
+                        with (
+                            patch.object(fix, "exif") as exif,
+                            self.assertRaisesRegex(
+                                ValueError,
+                                "Reference must be one of the selected photos",
+                            ),
+                        ):
+                            fix.plan(args)
+                        exif.assert_not_called()
+                        self.assertFalse(args.backup.exists())
             finally:
                 os.chdir(cwd)
 
