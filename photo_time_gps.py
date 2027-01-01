@@ -1103,7 +1103,9 @@ def apply(args):
     unexpected = [
         p.name
         for p in folder.iterdir()
-        if p.suffix.lower() in extensions
+        if p.is_file()
+        and not p.is_symlink()
+        and p.suffix.lower() in extensions
         and not p.name.startswith(".")
         and p.name not in allowed_names
     ]
