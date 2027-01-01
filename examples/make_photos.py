@@ -23,13 +23,14 @@ SUBIFD_OFFSET = 200
 STRIP_OFFSET = 600
 WIDTH = HEIGHT = 2
 BITS_PER_SAMPLE = 16
-STRIP = bytes(range(WIDTH * HEIGHT * BITS_PER_SAMPLE // 8))
+STRIP_LENGTH = WIDTH * HEIGHT * BITS_PER_SAMPLE // 8
 SHORT, LONG = 3, 4
 
 
-def write_tiff(path):
+def write_tiff(path, *, seed=0):
     """A little-endian TIFF whose IFD0 points to one SubIFD with a 16-bit pixel strip."""
-    data = bytearray(STRIP_OFFSET + len(STRIP))
+    strip = bytes(range(seed, seed + STRIP_LENGTH))
+    data = bytearray(STRIP_OFFSET + len(strip))
     data[:IFD0_OFFSET] = struct.pack("<2sHI", b"II", 42, IFD0_OFFSET)
 
     def ifd(offset, entries):
@@ -52,10 +53,10 @@ def write_tiff(path):
             (262, SHORT, 1, 1),  # PhotometricInterpretation
             (273, LONG, 1, STRIP_OFFSET),  # StripOffsets
             (278, LONG, 1, HEIGHT),  # RowsPerStrip
-            (279, LONG, 1, len(STRIP)),  # StripByteCounts
+            (279, LONG, 1, len(strip)),  # StripByteCounts
         ],
     )
-    data[STRIP_OFFSET:] = STRIP
+    data[STRIP_OFFSET:] = strip
     path.write_bytes(data)
 
 

@@ -2,45 +2,19 @@
 
 import json
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import photo_time_gps as app
+from examples.make_photos import write_tiff
 
 
 def synthetic_raw(path, stamp, seed=0):
-    data = bytearray(608)
-    data[:8] = struct.pack("<2sHI", b"II", 42, 8)
-
-    def ifd(offset, entries):
-        struct.pack_into("<H", data, offset, len(entries))
-        for i, (tag, kind, count, value) in enumerate(sorted(entries)):
-            struct.pack_into(
-                "<HHII", data, offset + 2 + i * 12, tag, kind, count, value
-            )
-        struct.pack_into("<I", data, offset + 2 + len(entries) * 12, 0)
-
-    ifd(8, [(330, 4, 1, 200)])
-    ifd(
-        200,
-        [
-            (254, 4, 1, 0),
-            (256, 4, 1, 2),
-            (257, 4, 1, 2),
-            (258, 3, 1, 16),
-            (259, 3, 1, 1),
-            (262, 3, 1, 1),
-            (273, 4, 1, 600),
-            (278, 4, 1, 2),
-            (279, 4, 1, 8),
-        ],
-    )
-    data[600:] = bytes(range(seed, seed + 8))
-    path.write_bytes(data)
+    write_tiff(path, seed=seed)
     subprocess.run(
         [
             "exiftool",
@@ -52,6 +26,28 @@ def synthetic_raw(path, stamp, seed=0):
         capture_output=True,
         check=True,
     )
+
+
+class SyntheticFixtureTests(unittest.TestCase):
+    def test_seed_changes_only_pixel_strip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            default = Path(directory) / "default.ARW"
+            seeded = Path(directory) / "seeded.ARW"
+            integration = Path(directory) / "integration.ARW"
+            write_tiff(default)
+            for seed in (0, 1, 42, 248):
+                with self.subTest(seed=seed):
+                    write_tiff(seeded, seed=seed)
+                    self.assertEqual(
+                        seeded.read_bytes()[:-8], default.read_bytes()[:-8]
+                    )
+                    self.assertEqual(
+                        seeded.read_bytes()[-8:], bytes(range(seed, seed + 8))
+                    )
+                    # Inspect the same bytes before ExifTool attaches metadata.
+                    with patch("test_integration.subprocess.run"):
+                        synthetic_raw(integration, "2030:07:09 20:00:00", seed=seed)
+                    self.assertEqual(integration.read_bytes(), seeded.read_bytes())
 
 
 @unittest.skipUnless(shutil.which("exiftool"), "ExifTool required for integration test")
