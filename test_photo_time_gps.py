@@ -327,6 +327,25 @@ class ClockTests(unittest.TestCase):
                         manifest = fix.load(args.backup)
                         self.assertEqual(manifest["reference"], photo.name)
                         self.assertEqual(manifest["offset_seconds"], -90.0)
+                        self.assertEqual(
+                            {
+                                key: manifest[key]
+                                for key in (
+                                    "timeline_max_gap",
+                                    "stationary_radius",
+                                    "stationary_max_gap",
+                                    "max_accuracy",
+                                    "gpx_gap_policy",
+                                )
+                            },
+                            {
+                                "timeline_max_gap": 600,
+                                "stationary_radius": 50,
+                                "stationary_max_gap": 3600,
+                                "max_accuracy": 50,
+                                "gpx_gap_policy": "auto",
+                            },
+                        )
                         self.assertEqual(photo.read_bytes(), original)
                 args.backup = root / "invalid-backup"
                 (root / "src").mkdir()
