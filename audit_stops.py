@@ -10,12 +10,19 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from matching import distance, match
+from matching import (
+    DEFAULT_MAX_GAP,
+    DEFAULT_STATIONARY_MAX_GAP,
+    DEFAULT_STATIONARY_RADIUS,
+    DEFAULT_TIMELINE_MAX_GAP,
+    distance,
+    match,
+)
 from photo_time_gps import load_track, position, unmatched_reason
 from timestamps import parse_iso_datetime
 
 
-def audit(path, max_gap=60):
+def audit(path, max_gap=DEFAULT_MAX_GAP):
     tracks = load_track(path)
     root = ET.parse(path).getroot()
     gaps = []
@@ -75,9 +82,9 @@ def audit(path, max_gap=60):
                     None,
                     midpoint,
                     max_gap,
-                    600,
-                    50,
-                    3600,
+                    DEFAULT_TIMELINE_MAX_GAP,
+                    DEFAULT_STATIONARY_RADIUS,
+                    DEFAULT_STATIONARY_MAX_GAP,
                     position,
                     unmatched_reason,
                 )

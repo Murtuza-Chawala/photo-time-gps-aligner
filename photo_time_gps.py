@@ -24,6 +24,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from matching import (
+    DEFAULT_GPX_GAP_POLICY,
+    DEFAULT_MAX_ACCURACY,
+    DEFAULT_MAX_GAP,
+    DEFAULT_STATIONARY_MAX_GAP,
+    DEFAULT_STATIONARY_RADIUS,
+    DEFAULT_TIMELINE_MAX_GAP,
+)
 from matching import match as match_locations
 from timeline import Timeline
 from timestamps import parse_iso_datetime
@@ -184,7 +192,7 @@ def backup_one(path, meta, destination):
 class TrackSegments(list):
     """Track segments plus recorder provenance for source-specific gap policies."""
 
-    def __init__(self, segments=(), creator="", gap_policy="auto"):
+    def __init__(self, segments=(), creator="", gap_policy=DEFAULT_GPX_GAP_POLICY):
         super().__init__(segments)
         self.creator = creator
         self.gap_policy = gap_policy
@@ -220,7 +228,7 @@ def load_track(path):
     return tracks
 
 
-def load_tracks(paths, gap_policy="auto"):
+def load_tracks(paths, gap_policy=DEFAULT_GPX_GAP_POLICY):
     """Combine files without joining segments or losing each recorder's policy."""
     sources = []
     for path in paths:
@@ -550,13 +558,15 @@ def plan(args):
             drift.total_seconds(),
         )
     timeline = (
-        Timeline(timeline_path, getattr(args, "max_accuracy", 50))
+        Timeline(timeline_path, getattr(args, "max_accuracy", DEFAULT_MAX_ACCURACY))
         if timeline_path
         else None
     )
     if timeline:
         logger.info("Timeline sample filtering: %s", dict(timeline.stats))
-    tracks = load_tracks(gpx_paths, getattr(args, "gpx_gap_policy", "auto"))
+    tracks = load_tracks(
+        gpx_paths, getattr(args, "gpx_gap_policy", DEFAULT_GPX_GAP_POLICY)
+    )
 
     def natural(p):
         return [
@@ -639,9 +649,9 @@ def plan(args):
             timeline,
             corrected,
             args.max_gap,
-            getattr(args, "timeline_max_gap", 600),
-            getattr(args, "stationary_radius", 50),
-            getattr(args, "stationary_max_gap", 3600),
+            getattr(args, "timeline_max_gap", DEFAULT_TIMELINE_MAX_GAP),
+            getattr(args, "stationary_radius", DEFAULT_STATIONARY_RADIUS),
+            getattr(args, "stationary_max_gap", DEFAULT_STATIONARY_MAX_GAP),
             position,
             unmatched_reason,
         )
@@ -675,12 +685,16 @@ def plan(args):
         "previous_run_id": previous_run_id,
         "ignored_names": ignored_names,
         "only_missing_gps": getattr(args, "only_missing_gps", False),
-        "timeline_max_gap": getattr(args, "timeline_max_gap", 600),
-        "gpx_gap_policy": getattr(args, "gpx_gap_policy", "auto"),
+        "timeline_max_gap": getattr(args, "timeline_max_gap", DEFAULT_TIMELINE_MAX_GAP),
+        "gpx_gap_policy": getattr(args, "gpx_gap_policy", DEFAULT_GPX_GAP_POLICY),
         "gpx_creator": tracks.sources[0].creator if len(gpx_paths) == 1 else None,
         "gpx_sources": gpx_sources,
-        "stationary_radius": getattr(args, "stationary_radius", 50),
-        "stationary_max_gap": getattr(args, "stationary_max_gap", 3600),
+        "stationary_radius": getattr(
+            args, "stationary_radius", DEFAULT_STATIONARY_RADIUS
+        ),
+        "stationary_max_gap": getattr(
+            args, "stationary_max_gap", DEFAULT_STATIONARY_MAX_GAP
+        ),
         "actual": args.actual,
         "calibration_path": str(calibration_path.resolve())
         if calibration_path
@@ -696,7 +710,7 @@ def plan(args):
         if timeline_path
         else None,
         "timeline_stats": dict(timeline.stats) if timeline else None,
-        "max_accuracy": getattr(args, "max_accuracy", 50),
+        "max_accuracy": getattr(args, "max_accuracy", DEFAULT_MAX_ACCURACY),
         "offset_seconds": offset.total_seconds() if drift is None else None,
         "gpx_path": str(gpx_paths[0].resolve()) if len(gpx_paths) == 1 else None,
         "exiftool_version": subprocess.check_output(
@@ -1410,8 +1424,8 @@ def main():
     p.add_argument(
         "--max-accuracy",
         type=float,
-        default=50,
-        help="Maximum reported Timeline horizontal error in meters (default 50)",
+        default=DEFAULT_MAX_ACCURACY,
+        help=f"Maximum reported Timeline horizontal error in meters (default {DEFAULT_MAX_ACCURACY})",
     )
     p.add_argument(
         "--calibration",
@@ -1431,32 +1445,32 @@ def main():
     p.add_argument(
         "--max-gap",
         type=float,
-        default=60,
+        default=DEFAULT_MAX_GAP,
         help="Maximum interpolation gap in seconds; no extrapolation",
     )
     p.add_argument(
         "--timeline-max-gap",
         type=float,
-        default=600,
-        help="Maximum Timeline interpolation gap in seconds (default 600; use 60 for strict matching)",
+        default=DEFAULT_TIMELINE_MAX_GAP,
+        help=f"Maximum Timeline interpolation gap in seconds (default {DEFAULT_TIMELINE_MAX_GAP}; use {DEFAULT_MAX_GAP} for strict matching)",
     )
     p.add_argument(
         "--gpx-gap-policy",
         choices=["auto", "strict", "stationary"],
-        default="auto",
+        default=DEFAULT_GPX_GAP_POLICY,
         help="auto estimates stop-like gaps for Geo Tracker; strict disables GPX stop estimates; stationary enables them for other known movement-filtered recorders",
     )
     p.add_argument(
         "--stationary-radius",
         type=float,
-        default=50,
+        default=DEFAULT_STATIONARY_RADIUS,
         help="Maximum distance from estimated stop center to either GPX endpoint in meters; 0 disables",
     )
     p.add_argument(
         "--stationary-max-gap",
         type=float,
-        default=3600,
-        help="Maximum GPX stop-estimate gap in seconds (default 3600)",
+        default=DEFAULT_STATIONARY_MAX_GAP,
+        help=f"Maximum GPX stop-estimate gap in seconds (default {DEFAULT_STATIONARY_MAX_GAP})",
     )
     p.add_argument(
         "--only-missing-gps",
@@ -1529,17 +1543,17 @@ def main():
         p.set_defaults(func=function)
     args = parser.parse_args()
     if (
-        not math.isfinite(getattr(args, "max_gap", 60))
-        or getattr(args, "max_gap", 60) <= 0
+        not math.isfinite(getattr(args, "max_gap", DEFAULT_MAX_GAP))
+        or getattr(args, "max_gap", DEFAULT_MAX_GAP) <= 0
     ) or getattr(args, "digits", 4) < 1:
         parser.error("max-gap and digits must be positive")
-    for name in (
-        "timeline_max_gap",
-        "stationary_max_gap",
-        "max_accuracy",
-        "stationary_radius",
+    for name, default in (
+        ("timeline_max_gap", DEFAULT_TIMELINE_MAX_GAP),
+        ("stationary_max_gap", DEFAULT_STATIONARY_MAX_GAP),
+        ("max_accuracy", DEFAULT_MAX_ACCURACY),
+        ("stationary_radius", DEFAULT_STATIONARY_RADIUS),
     ):
-        value = getattr(args, name, 1)
+        value = getattr(args, name, default)
         if (
             not math.isfinite(value)
             or value < 0

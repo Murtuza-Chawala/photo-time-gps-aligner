@@ -5,6 +5,14 @@ import datetime as dt
 import math
 import re
 
+# Shared defaults for CLI, programmatic matching and the stop audit.
+DEFAULT_MAX_GAP = 60
+DEFAULT_TIMELINE_MAX_GAP = 600
+DEFAULT_STATIONARY_RADIUS = 50
+DEFAULT_STATIONARY_MAX_GAP = 3600
+DEFAULT_MAX_ACCURACY = 50
+DEFAULT_GPX_GAP_POLICY = "auto"
+
 
 def distance(p, q):
     lat1, lon1, lat2, lon2 = map(math.radians, [p[1], p[2], q[1], q[2]])
@@ -16,7 +24,7 @@ def distance(p, q):
 
 
 def stationary_estimate(tracks, instant, radius, max_gap, interpolate):
-    policy = getattr(tracks, "gap_policy", "auto")
+    policy = getattr(tracks, "gap_policy", DEFAULT_GPX_GAP_POLICY)
     creator = getattr(tracks, "creator", "")
     enabled = policy == "stationary" or (
         policy == "auto" and re.search(r"\bgeo\s*tracker\b", creator, re.IGNORECASE)

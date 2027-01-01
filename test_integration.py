@@ -76,7 +76,29 @@ class IntegrationTests(unittest.TestCase):
 
                 cli("plan", photos, "--rename", "--backup", backup)
                 self.assertEqual(original.read_bytes(), original_bytes)
-                self.assertEqual(app.load(backup)["records"][0]["original"], name)
+                manifest = app.load(backup)
+                self.assertEqual(manifest["records"][0]["original"], name)
+                self.assertEqual(
+                    {
+                        key: manifest[key]
+                        for key in (
+                            "max_gap",
+                            "timeline_max_gap",
+                            "stationary_radius",
+                            "stationary_max_gap",
+                            "max_accuracy",
+                            "gpx_gap_policy",
+                        )
+                    },
+                    {
+                        "max_gap": 60,
+                        "timeline_max_gap": 600,
+                        "stationary_radius": 50,
+                        "stationary_max_gap": 3600,
+                        "max_accuracy": 50,
+                        "gpx_gap_policy": "auto",
+                    },
+                )
                 cli("apply", "--backup", backup)
                 self.assertEqual((photos / "DSC0001.ARW").read_bytes(), original_bytes)
                 self.assertEqual(

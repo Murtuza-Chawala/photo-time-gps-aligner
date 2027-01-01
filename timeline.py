@@ -7,6 +7,7 @@ import math
 import re
 from collections import Counter
 
+from matching import DEFAULT_MAX_ACCURACY
 from timestamps import parse_iso_datetime
 
 
@@ -20,7 +21,7 @@ def timestamp(value):
 class Timeline:
     """Use rawSignals.position; inferred visits and paths are not measurements."""
 
-    def __init__(self, path, max_accuracy=50):
+    def __init__(self, path, max_accuracy=DEFAULT_MAX_ACCURACY):
         if not math.isfinite(max_accuracy) or max_accuracy <= 0:
             raise ValueError("Maximum Timeline accuracy must be positive")
         data = json.loads(path.read_text(encoding="utf-8"))
