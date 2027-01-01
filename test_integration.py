@@ -101,6 +101,65 @@ class IntegrationTests(unittest.TestCase):
                     (root / "restored" / name).read_bytes(), original_bytes
                 )
 
+    def test_apply_ignores_non_photo_entries_but_rejects_new_real_photo(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            photos = root / "photos"
+            photos.mkdir()
+            original = photos / "camera.ARW"
+            synthetic_raw(original, "2030:07:09 20:00:00")
+            original_bytes = original.read_bytes()
+            outside = root / "outside.ARW"
+            outside.write_bytes(b"unselected target")
+            alias = photos / "alias.ARW"
+            alias.symlink_to(outside)
+            subfolder = photos / "backup.arw"
+            subfolder.mkdir()
+            sentinel = subfolder / "keep.txt"
+            sentinel.write_bytes(b"unselected directory")
+            backup = root / "recovery"
+
+            def cli(*args):
+                return subprocess.run(
+                    [sys.executable, app.__file__, *map(str, args)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+            result = cli("plan", photos, "--rename", "--backup", backup)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(
+                [record["original"] for record in app.load(backup)["records"]],
+                [original.name],
+            )
+            extra = photos / "new.ARW"
+            extra.write_bytes(original_bytes)
+            result = cli("apply", "--backup", backup)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("New photos appeared after planning", result.stderr)
+            self.assertIn(extra.name, result.stderr)
+            self.assertEqual(extra.read_bytes(), original_bytes)
+            self.assertEqual(original.read_bytes(), original_bytes)
+            extra.unlink()
+
+            for command in ("apply", "verify"):
+                result = cli(command, "--backup", backup)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(alias.is_symlink())
+            self.assertEqual(alias.readlink(), outside)
+            self.assertEqual(outside.read_bytes(), b"unselected target")
+            self.assertEqual(sentinel.read_bytes(), b"unselected directory")
+            cli_restore = cli(
+                "restore", "--backup", backup, "--output", root / "restored"
+            )
+            self.assertEqual(
+                cli_restore.returncode, 0, cli_restore.stdout + cli_restore.stderr
+            )
+            self.assertEqual(
+                (root / "restored" / original.name).read_bytes(), original_bytes
+            )
+
     def test_fractional_actual_survives_plan_apply_verify_and_restore(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
